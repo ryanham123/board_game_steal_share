@@ -42,6 +42,8 @@ class DecisionWindow:
         self.timer_id = None
         self.current_player_index = 0  # Track which player is currently choosing
         self.player_order = []  # Random order of players
+        self.countdown_seconds = 10  # 10 second countdown before each player
+        self.countdown_timer_id = None  # Timer for countdown
         
         # Randomly determine player order
         if self.game_engine.current_players:
@@ -49,7 +51,8 @@ class DecisionWindow:
             random.shuffle(self.player_order)
         
         self._create_widgets()
-        # Timer will be started when first player's decision is shown
+        # Show warning and countdown before first player
+        self._show_warning_before_player()
     
     def _create_widgets(self):
         """Create and layout all widgets."""
@@ -116,8 +119,69 @@ class DecisionWindow:
         )
         self.status_label.pack()
         
-        # Show first player's decision
-        self._show_current_player_decision()
+        # Warning/countdown label (will be shown before each player)
+        self.warning_label = tk.Label(
+            content_frame,
+            text="",
+            font=("Arial", 16, "bold"),
+            pady=20,
+            fg="orange",
+            wraplength=500
+        )
+        self.warning_label.pack()
+    
+    def _show_warning_before_player(self):
+        """Show warning and countdown before showing player's decision."""
+        if self.current_player_index >= len(self.player_order):
+            # All players have chosen
+            return
+        
+        current_player = self.player_order[self.current_player_index]
+        
+        # Hide buttons and clear them
+        for widget in self.buttons_frame.winfo_children():
+            widget.destroy()
+        
+        # Hide instructions initially
+        self.instructions_label.config(text="", fg="black")
+        
+        # Show warning message
+        if self.current_player_index == 0:
+            warning_text = f"⚠️ WARNING: {current_player.name} will be FIRST to answer!\n\nGet ready... Decision time starts in:"
+        else:
+            warning_text = f"⚠️ WARNING: {current_player.name} will be NEXT to answer!\n\nGet ready... Decision time starts in:"
+        
+        self.warning_label.config(text=warning_text, fg="orange")
+        
+        # Reset countdown
+        self.countdown_seconds = 10
+        self._start_countdown()
+    
+    def _start_countdown(self):
+        """Start countdown timer before showing player decision."""
+        if self.countdown_seconds > 0:
+            current_player = None
+            if self.current_player_index < len(self.player_order):
+                current_player = self.player_order[self.current_player_index]
+            
+            if current_player:
+                countdown_text = f"⚠️ WARNING: {current_player.name} will be {'FIRST' if self.current_player_index == 0 else 'NEXT'} to answer!\n\nGet ready... Decision time starts in: {self.countdown_seconds}"
+                self.warning_label.config(text=countdown_text, fg="orange")
+                self.countdown_seconds -= 1
+                self.countdown_timer_id = self.window.after(1000, self._start_countdown)
+            else:
+                self._stop_countdown()
+        else:
+            # Countdown finished, show player decision
+            self._stop_countdown()
+            self.warning_label.config(text="")
+            self._show_current_player_decision()
+    
+    def _stop_countdown(self):
+        """Stop the countdown timer."""
+        if self.countdown_timer_id:
+            self.window.after_cancel(self.countdown_timer_id)
+            self.countdown_timer_id = None
     
     def _show_current_player_decision(self):
         """Show decision interface for the current player."""
@@ -212,8 +276,8 @@ class DecisionWindow:
         self.current_player_index += 1
         
         if self.current_player_index < len(self.player_order):
-            # Show next player's decision after a brief delay
-            self.window.after(1500, self._show_current_player_decision)
+            # Show warning and countdown before next player's decision
+            self.window.after(1500, self._show_warning_before_player)
         else:
             # All players have chosen
             self.status_label.config(
@@ -261,8 +325,8 @@ class DecisionWindow:
                     self.current_player_index += 1
                     
                     if self.current_player_index < len(self.player_order):
-                        # Show next player's decision after a brief delay
-                        self.window.after(1500, self._show_current_player_decision)
+                        # Show warning and countdown before next player's decision
+                        self.window.after(1500, self._show_warning_before_player)
                     else:
                         # All players have chosen (or timed out)
                         self.status_label.config(
@@ -275,7 +339,7 @@ class DecisionWindow:
                     # Player already chose, move to next
                     self.current_player_index += 1
                     if self.current_player_index < len(self.player_order):
-                        self.window.after(500, self._show_current_player_decision)
+                        self.window.after(500, self._show_warning_before_player)
                     else:
                         self.window.after(1000, self._complete)
             else:
@@ -288,10 +352,18 @@ class DecisionWindow:
             self.window.after_cancel(self.timer_id)
             self.timer_id = None
     
+    def _stop_all_timers(self):
+        """Stop all timers (countdown and decision timer)."""
+        self._stop_countdown()
+        self._stop_timer()
+    
     def _complete(self):
         """Complete the decision phase."""
         if not self.game_engine.current_players:
             return
+        
+        # Stop all timers before completing
+        self._stop_all_timers()
         
         p1, p2 = self.game_engine.current_players
         choice1 = self.choices.get(p1.name, "share")
