@@ -47,10 +47,27 @@ class DecisionWindow:
         self.countdown_timer_id = None  # Timer for countdown
         self.mind_reader_revealed = {}  # Track mind reader reveals by player name
         
-        # Randomly determine player order
+        # Determine player order - prioritize players with MindReaderPower to go second
         if self.game_engine.current_players:
-            self.player_order = list(self.game_engine.current_players)
-            random.shuffle(self.player_order)
+            players = list(self.game_engine.current_players)
+            # Check if any player has MindReaderPower
+            mind_reader_players = [p for p in players if any(power.id == "mind_reader" for power in p.powers)]
+            other_players = [p for p in players if p not in mind_reader_players]
+            
+            if mind_reader_players and other_players:
+                # If there's a player with MindReaderPower and one without, 
+                # ensure the MindReaderPower player goes second
+                random.shuffle(other_players)
+                random.shuffle(mind_reader_players)
+                self.player_order = [other_players[0], mind_reader_players[0]]
+            elif len(mind_reader_players) == 2:
+                # Both players have MindReaderPower - random order
+                random.shuffle(mind_reader_players)
+                self.player_order = mind_reader_players
+            else:
+                # No MindReaderPower players or only one player - random order
+                random.shuffle(players)
+                self.player_order = players
         
         self._create_widgets()
         # Show warning and countdown before first player
@@ -355,11 +372,24 @@ class DecisionWindow:
                 )
                 self.mind_reader_revealed[player_name] = True
             else:
-                self.status_label.config(
-                    text=f"Mind Reader activated! You'll see {opponent.name}'s choice 3 seconds before reveal.",
-                    fg="purple",
-                    font=("Arial", 12)
-                )
+                # Check if player went first (no opponent choice available yet)
+                if self.current_player_index == 0:
+                    # Player went first, so mind reader failed
+                    self.status_label.config(
+                        text=f"❌ Mind Reader failed! {opponent.name if opponent else 'Opponent'} hasn't answered yet.",
+                        fg="red",
+                        font=("Arial", 12, "bold")
+                    )
+                    # Don't mark as used since it failed - allow them to use it later if possible
+                    if power_id in self.power_activations[player_name]:
+                        self.power_activations[player_name].remove(power_id)
+                else:
+                    # Player went second but opponent hasn't chosen yet (shouldn't happen normally)
+                    self.status_label.config(
+                        text=f"Mind Reader activated! You'll see {opponent.name if opponent else 'opponent'}'s choice 3 seconds before reveal.",
+                        fg="purple",
+                        font=("Arial", 12)
+                    )
         elif power_id == "reputation_scanner":
             if opponent:
                 share_rate = opponent.get_share_rate() * 100
