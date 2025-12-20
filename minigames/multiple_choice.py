@@ -106,12 +106,14 @@ class MultipleChoice(BaseMinigame):
         self.max_score = 100.0  # 20 points per question
         self.current_question = 0
         self.answers = []  # Store player answers
+        self.correct_count = 0  # Track number of correct answers
         self.selected_answer = None
         self.widget = None
         self.question_label = None
         self.option_buttons = []
         self.status_label = None
-        self.score_label = None
+        self.pot_label = None  # Display pot size
+        self.stats_label = None  # Display questions answered and correct count
         self.next_button = None
         self.questions = []  # Will be loaded when game starts
     
@@ -126,6 +128,24 @@ class MultipleChoice(BaseMinigame):
     def get_max_score(self) -> float:
         """Get maximum score."""
         return 100.0
+    
+    def _calculate_pot(self) -> int:
+        """
+        Calculate pot size based on current performance.
+        
+        Formula: Base Pot (10) × (1 + Performance Multiplier × 2)
+        Where Performance Multiplier = score / max_score
+        """
+        if self.max_score <= 0:
+            return 10  # Minimum pot
+        
+        base_pot = 10
+        performance_multiplier = min(self.score / self.max_score, 1.0)  # Cap at 1.0
+        final_pot = int(base_pot * (1 + performance_multiplier * 2))
+        
+        # Ensure pot is at least 10 and at most 30
+        final_pot = max(10, min(30, final_pot))
+        return final_pot
     
     def create_widget(self, parent: tk.Widget) -> tk.Widget:
         """Create the mini-game widget."""
@@ -157,15 +177,26 @@ class MultipleChoice(BaseMinigame):
         )
         self.progress_label.pack()
         
-        # Score display
-        self.score_label = tk.Label(
+        # Pot size display
+        self.pot_label = tk.Label(
             self.widget,
-            text="Score: 0 / 100",
-            font=("Arial", 14, "bold"),
+            text="Pot Size: 10 points",
+            font=("Arial", 13, "bold"),
+            bg="white",
+            fg="#FF6B35",
+            pady=5
+        )
+        self.pot_label.pack()
+        
+        # Statistics display (questions answered and correct count)
+        self.stats_label = tk.Label(
+            self.widget,
+            text="Questions Answered: 0 | Correct: 0",
+            font=("Arial", 12),
             bg="white",
             pady=5
         )
-        self.score_label.pack()
+        self.stats_label.pack()
         
         # Question frame
         question_frame = tk.Frame(self.widget, bg="white", pady=20)
@@ -243,6 +274,7 @@ class MultipleChoice(BaseMinigame):
         
         if is_correct:
             self.score += 20.0  # 20 points per correct answer
+            self.correct_count += 1
             self.status_label.config(text="Correct! ✓", fg="green")
         else:
             self.status_label.config(
@@ -250,7 +282,11 @@ class MultipleChoice(BaseMinigame):
                 fg="red"
             )
         
-        self.score_label.config(text=f"Score: {int(self.score)} / 100")
+        # Update displays
+        pot_size = self._calculate_pot()
+        self.pot_label.config(text=f"Pot Size: {pot_size} points")
+        questions_answered = len(self.answers)
+        self.stats_label.config(text=f"Questions Answered: {questions_answered} | Correct: {self.correct_count}")
         
         # Move to next question
         self.current_question += 1
@@ -301,6 +337,12 @@ class MultipleChoice(BaseMinigame):
         # Reset status
         self.status_label.config(text="Select your answer", fg="black")
         self.next_button.config(state=tk.DISABLED)
+        
+        # Update pot and stats displays
+        pot_size = self._calculate_pot()
+        self.pot_label.config(text=f"Pot Size: {pot_size} points")
+        questions_answered = len(self.answers)
+        self.stats_label.config(text=f"Questions Answered: {questions_answered} | Correct: {self.correct_count}")
     
     def _finish_quiz(self):
         """Finish the quiz and mark as completed."""
@@ -322,6 +364,7 @@ class MultipleChoice(BaseMinigame):
         self.completed = False
         self.current_question = 0
         self.answers = []
+        self.correct_count = 0
         self.selected_answer = None
         
         # Fetch questions from API or use fallback
@@ -342,6 +385,7 @@ class MultipleChoice(BaseMinigame):
         super().reset()
         self.current_question = 0
         self.answers = []
+        self.correct_count = 0
         self.selected_answer = None
         
         # Fetch new questions from API or use fallback
@@ -355,6 +399,7 @@ class MultipleChoice(BaseMinigame):
         
         if self.widget:
             self._display_question()
-            self.score_label.config(text="Score: 0 / 100")
+            self.pot_label.config(text="Pot Size: 10 points")
+            self.stats_label.config(text="Questions Answered: 0 | Correct: 0")
             self.status_label.config(text="Select your answer", fg="black")
 

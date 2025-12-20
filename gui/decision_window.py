@@ -38,7 +38,7 @@ class DecisionWindow:
         self.window.protocol("WM_DELETE_WINDOW", lambda: None)  # Prevent closing during decision
         
         self.choices: dict = {}  # Store choices by player name
-        self.timer_seconds = 60  # 1 minute max
+        self.timer_seconds = 30  # 30 seconds per player
         self.timer_id = None
         self.current_player_index = 0  # Track which player is currently choosing
         self.player_order = []  # Random order of players
@@ -49,7 +49,7 @@ class DecisionWindow:
             random.shuffle(self.player_order)
         
         self._create_widgets()
-        self._start_timer()
+        # Timer will be started when first player's decision is shown
     
     def _create_widgets(self):
         """Create and layout all widgets."""
@@ -131,6 +131,11 @@ class DecisionWindow:
         
         current_player = self.player_order[self.current_player_index]
         
+        # Reset timer to 30 seconds for this player
+        self.timer_seconds = 30
+        self._stop_timer()  # Stop any existing timer
+        self._start_timer()  # Start new timer for this player
+        
         # Update instructions
         self.instructions_label.config(
             text=f"{current_player.name}, it's your turn to decide:\nWill you STEAL or SHARE?",
@@ -193,6 +198,7 @@ class DecisionWindow:
             choice: "steal" or "share"
         """
         self.choices[player_name] = choice
+        self._stop_timer()  # Stop timer when choice is made
         
         # Show confirmation
         choice_text = "SHARED" if choice == "share" else "STOLE"
@@ -220,24 +226,61 @@ class DecisionWindow:
             self.window.after(1000, self._complete)
     
     def _start_timer(self):
-        """Start the countdown timer."""
+        """Start the countdown timer for the current player."""
         if self.timer_seconds > 0:
-            self.timer_label.config(text=f"Time remaining: {self.timer_seconds} seconds")
-            self.timer_seconds -= 1
-            self.timer_id = self.window.after(1000, self._start_timer)
+            current_player = None
+            if self.current_player_index < len(self.player_order):
+                current_player = self.player_order[self.current_player_index]
+            
+            if current_player and current_player.name not in self.choices:
+                # Only show timer if current player hasn't chosen yet
+                self.timer_label.config(text=f"Time remaining: {self.timer_seconds} seconds")
+                self.timer_seconds -= 1
+                self.timer_id = self.window.after(1000, self._start_timer)
+            else:
+                # Player already chose, stop timer
+                self._stop_timer()
         else:
-            # Time's up - make default choices if not already made
+            # Time's up for current player - make default choice
             self._stop_timer()
             if not self.game_engine.current_players:
                 return
             
-            # Make default choices for any players who haven't chosen
-            for player in self.player_order:
-                if player.name not in self.choices:
-                    self.choices[player.name] = "share"  # Default to share
-            
-            self.status_label.config(text="Time's up! Defaulting to Share for remaining players...", fg="red")
-            self.window.after(1000, self._complete)
+            if self.current_player_index < len(self.player_order):
+                current_player = self.player_order[self.current_player_index]
+                if current_player.name not in self.choices:
+                    # Default to share for this player
+                    self.choices[current_player.name] = "share"
+                    self.status_label.config(
+                        text=f"Time's up! {current_player.name} defaulted to Share.",
+                        fg="red",
+                        font=("Arial", 14, "bold")
+                    )
+                    
+                    # Move to next player
+                    self.current_player_index += 1
+                    
+                    if self.current_player_index < len(self.player_order):
+                        # Show next player's decision after a brief delay
+                        self.window.after(1500, self._show_current_player_decision)
+                    else:
+                        # All players have chosen (or timed out)
+                        self.status_label.config(
+                            text="All decisions made! Revealing...",
+                            fg="green",
+                            font=("Arial", 14, "bold")
+                        )
+                        self.window.after(1000, self._complete)
+                else:
+                    # Player already chose, move to next
+                    self.current_player_index += 1
+                    if self.current_player_index < len(self.player_order):
+                        self.window.after(500, self._show_current_player_decision)
+                    else:
+                        self.window.after(1000, self._complete)
+            else:
+                # All players processed
+                self.window.after(1000, self._complete)
     
     def _stop_timer(self):
         """Stop the countdown timer."""
