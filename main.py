@@ -9,6 +9,7 @@ from gui.main_window import MainWindow
 from gui.round_window import RoundWindow
 from gui.decision_window import DecisionWindow
 from gui.results_window import ResultsWindow
+from gui.power_selection_window import PowerSelectionWindow
 from minigames import MultipleChoice
 
 
@@ -146,7 +147,7 @@ class GameController:
         pass
     
     def _show_decision(self):
-        """Show decision window."""
+        """Show power selection, then decision window."""
         try:
             # Cancel all active timers before closing
             self._cancel_all_timers()
@@ -163,6 +164,45 @@ class GameController:
             if self.round_window:
                 self.round_window.close()
             
+            # Show power selection for both players first
+            if not self.game_engine.current_players:
+                return
+            
+            p1, p2 = self.game_engine.current_players
+            self._power_selections_complete = 0
+            self._total_players = 2
+            self._p1 = p1
+            self._p2 = p2
+            
+            # Show power selection for player 1 first
+            self._show_power_selection_for_player(p1, self._on_player1_power_selected)
+        except Exception as e:
+            self.main_window.update_status(f"Error showing power selection: {str(e)}", "red")
+            import traceback
+            traceback.print_exc()
+    
+    def _show_power_selection_for_player(self, player, on_complete):
+        """Show power selection window for a player."""
+        power_window = PowerSelectionWindow(
+            self.main_window.window,
+            self.game_engine,
+            player,
+            on_complete
+        )
+    
+    def _on_player1_power_selected(self, power):
+        """Handle player 1 power selection."""
+        # Now show power selection for player 2
+        self._show_power_selection_for_player(self._p2, self._on_player2_power_selected)
+    
+    def _on_player2_power_selected(self, power):
+        """Handle player 2 power selection."""
+        # Both players have selected, show decision window
+        self._show_decision_window()
+    
+    def _show_decision_window(self):
+        """Show the decision window after power selections are complete."""
+        try:
             decision_window = DecisionWindow(
                 self.main_window.window,
                 self.game_engine,
@@ -173,7 +213,8 @@ class GameController:
             import traceback
             traceback.print_exc()
     
-    def _on_decision_complete(self, choice1: str, choice2: str):
+    def _on_decision_complete(self, choice1: str, choice2: str, 
+                              power_activations1: list = None, power_activations2: list = None):
         """Handle decision completion."""
         try:
             # Show results
@@ -182,6 +223,8 @@ class GameController:
                 self.game_engine,
                 choice1,
                 choice2,
+                power_activations1 or [],
+                power_activations2 or [],
                 self._on_results_close
             )
         except Exception as e:

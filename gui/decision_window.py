@@ -38,12 +38,14 @@ class DecisionWindow:
         self.window.protocol("WM_DELETE_WINDOW", lambda: None)  # Prevent closing during decision
         
         self.choices: dict = {}  # Store choices by player name
+        self.power_activations: dict = {}  # Store power activations by player name
         self.timer_seconds = 30  # 30 seconds per player
         self.timer_id = None
         self.current_player_index = 0  # Track which player is currently choosing
         self.player_order = []  # Random order of players
         self.countdown_seconds = 10  # 10 second countdown before each player
         self.countdown_timer_id = None  # Timer for countdown
+        self.mind_reader_revealed = {}  # Track mind reader reveals by player name
         
         # Randomly determine player order
         if self.game_engine.current_players:
@@ -119,6 +121,10 @@ class DecisionWindow:
         )
         self.status_label.pack()
         
+        # Powers display frame
+        self.powers_frame = tk.Frame(content_frame)
+        self.powers_frame.pack(pady=10)
+        
         # Warning/countdown label (will be shown before each player)
         self.warning_label = tk.Label(
             content_frame,
@@ -142,10 +148,17 @@ class DecisionWindow:
         for widget in self.buttons_frame.winfo_children():
             widget.destroy()
         
+        # Hide powers frame to prevent showing previous player's powers
+        for widget in self.powers_frame.winfo_children():
+            widget.destroy()
+        
         # Hide instructions initially
         self.instructions_label.config(text="", fg="black")
         
-        # Show warning message
+        # Clear status label to hide previous player's choice
+        self.status_label.config(text="", fg="black")
+        
+        # Show warning message (without revealing previous player's choice)
         if self.current_player_index == 0:
             warning_text = f"⚠️ WARNING: {current_player.name} will be FIRST to answer!\n\nGet ready... Decision time starts in:"
         else:
@@ -165,7 +178,11 @@ class DecisionWindow:
                 current_player = self.player_order[self.current_player_index]
             
             if current_player:
-                countdown_text = f"⚠️ WARNING: {current_player.name} will be {'FIRST' if self.current_player_index == 0 else 'NEXT'} to answer!\n\nGet ready... Decision time starts in: {self.countdown_seconds}"
+                # Don't show what previous player chose - just show who's next
+                if self.current_player_index == 0:
+                    countdown_text = f"⚠️ WARNING: {current_player.name} will be FIRST to answer!\n\nGet ready... Decision time starts in: {self.countdown_seconds}"
+                else:
+                    countdown_text = f"⚠️ WARNING: {current_player.name} will be NEXT to answer!\n\nGet ready... Decision time starts in: {self.countdown_seconds}"
                 self.warning_label.config(text=countdown_text, fg="orange")
                 self.countdown_seconds -= 1
                 self.countdown_timer_id = self.window.after(1000, self._start_countdown)
@@ -175,6 +192,8 @@ class DecisionWindow:
             # Countdown finished, show player decision
             self._stop_countdown()
             self.warning_label.config(text="")
+            # Clear status label again to ensure no previous choice info is shown
+            self.status_label.config(text="", fg="black")
             self._show_current_player_decision()
     
     def _stop_countdown(self):
@@ -185,8 +204,10 @@ class DecisionWindow:
     
     def _show_current_player_decision(self):
         """Show decision interface for the current player."""
-        # Clear previous buttons
+        # Clear previous buttons and powers
         for widget in self.buttons_frame.winfo_children():
+            widget.destroy()
+        for widget in self.powers_frame.winfo_children():
             widget.destroy()
         
         if self.current_player_index >= len(self.player_order):
@@ -194,11 +215,71 @@ class DecisionWindow:
             return
         
         current_player = self.player_order[self.current_player_index]
+        opponent = [p for p in self.player_order if p != current_player][0] if len(self.player_order) > 1 else None
         
         # Reset timer to 30 seconds for this player
         self.timer_seconds = 30
         self._stop_timer()  # Stop any existing timer
         self._start_timer()  # Start new timer for this player
+        
+        # Initialize power activations for this player
+        if current_player.name not in self.power_activations:
+            self.power_activations[current_player.name] = []
+        
+        # Show player's powers
+        if current_player.powers:
+            powers_label = tk.Label(
+                self.powers_frame,
+                text=f"{current_player.name}'s Powers:",
+                font=("Arial", 12, "bold"),
+                pady=5
+            )
+            powers_label.pack()
+            
+            powers_list_frame = tk.Frame(self.powers_frame)
+            powers_list_frame.pack(pady=5)
+            
+            for power in current_player.powers:
+                power_frame = tk.Frame(powers_list_frame, relief=tk.RIDGE, borderwidth=1, bg="#F5F5F5")
+                power_frame.pack(side=tk.LEFT, padx=5, pady=5)
+                
+                power_name_label = tk.Label(
+                    power_frame,
+                    text=power.name,
+                    font=("Arial", 10, "bold"),
+                    bg="#F5F5F5"
+                )
+                power_name_label.pack()
+                
+                # Add activation buttons for certain powers
+                if power.id == "mind_reader":
+                    can_use = power.can_use() and current_player.name not in self.mind_reader_revealed
+                    activate_btn = tk.Button(
+                        power_frame,
+                        text="Use" if can_use else "Used",
+                        command=lambda p=power: self._activate_power(current_player.name, p.id, opponent) if can_use else None,
+                        font=("Arial", 9),
+                        bg="#9C27B0" if can_use else "#CCCCCC",
+                        fg="white",
+                        padx=10,
+                        pady=2,
+                        state=tk.NORMAL if can_use else tk.DISABLED
+                    )
+                    activate_btn.pack(pady=2)
+                elif power.id == "reputation_scanner":
+                    can_use = power.can_use()
+                    activate_btn = tk.Button(
+                        power_frame,
+                        text="Use" if can_use else "Used",
+                        command=lambda p=power: self._activate_power(current_player.name, p.id, opponent) if can_use else None,
+                        font=("Arial", 9),
+                        bg="#2196F3" if can_use else "#CCCCCC",
+                        fg="white",
+                        padx=10,
+                        pady=2,
+                        state=tk.NORMAL if can_use else tk.DISABLED
+                    )
+                    activate_btn.pack(pady=2)
         
         # Update instructions
         self.instructions_label.config(
@@ -252,6 +333,43 @@ class DecisionWindow:
             text=f"Waiting for {current_player.name} to choose...",
             fg="blue"
         )
+    
+    def _activate_power(self, player_name: str, power_id: str, opponent):
+        """Activate a power for the current player."""
+        if player_name not in self.power_activations:
+            self.power_activations[player_name] = []
+        
+        if power_id not in self.power_activations[player_name]:
+            self.power_activations[player_name].append(power_id)
+        
+        # Handle specific power effects in UI
+        if power_id == "mind_reader":
+            # Show opponent's choice early (if available)
+            if opponent and opponent.name in self.choices:
+                opponent_choice = self.choices[opponent.name]
+                choice_text = "SHARE" if opponent_choice == "share" else "STEAL"
+                self.status_label.config(
+                    text=f"Mind Reader: {opponent.name} chose {choice_text}!",
+                    fg="purple",
+                    font=("Arial", 14, "bold")
+                )
+                self.mind_reader_revealed[player_name] = True
+            else:
+                self.status_label.config(
+                    text=f"Mind Reader activated! You'll see {opponent.name}'s choice 3 seconds before reveal.",
+                    fg="purple",
+                    font=("Arial", 12)
+                )
+        elif power_id == "reputation_scanner":
+            if opponent:
+                share_rate = opponent.get_share_rate() * 100
+                last_choices = [ch for _, ch, _, _ in opponent.choice_history[-3:]]
+                choices_text = ", ".join([ch.upper() for ch in last_choices]) if last_choices else "None"
+                self.status_label.config(
+                    text=f"Reputation Scanner: {opponent.name} has {share_rate:.0f}% Share rate. Last 3: {choices_text}",
+                    fg="blue",
+                    font=("Arial", 12)
+                )
     
     def _make_choice(self, player_name: str, choice: str):
         """
@@ -368,7 +486,9 @@ class DecisionWindow:
         p1, p2 = self.game_engine.current_players
         choice1 = self.choices.get(p1.name, "share")
         choice2 = self.choices.get(p2.name, "share")
+        power_activations1 = self.power_activations.get(p1.name, [])
+        power_activations2 = self.power_activations.get(p2.name, [])
         
         self.window.destroy()
-        self.on_decision_complete(choice1, choice2)
+        self.on_decision_complete(choice1, choice2, power_activations1, power_activations2)
 

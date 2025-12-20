@@ -4,8 +4,9 @@ Manages game state, rounds, player selection, and scoring.
 """
 
 import random
-from typing import List, Tuple, Optional, Dict
+from typing import List, Tuple, Optional, Dict, Any
 from player import Player
+from powers import PowerRegistry, Power
 
 
 class GameEngine:
@@ -159,24 +160,90 @@ class GameEngine:
         self.current_pot = final_pot
         return final_pot
     
-    def resolve_choices(self, player1_choice: str, player2_choice: str) -> Dict[str, int]:
+    def get_random_powers(self, count: int = 2, exclude: Optional[List[str]] = None) -> List[Power]:
         """
-        Resolve Steal/Share choices and determine point distribution.
+        Get random powers for selection.
+        
+        Args:
+            count: Number of powers to return
+            exclude: List of power IDs to exclude
+            
+        Returns:
+            List of random Power instances
+        """
+        return PowerRegistry.get_random_powers(count, exclude)
+    
+    def resolve_choices(self, player1_choice: str, player2_choice: str, 
+                       player1_power_activations: Optional[List[str]] = None,
+                       player2_power_activations: Optional[List[str]] = None) -> Dict[str, Any]:
+        """
+        Resolve Steal/Share choices and determine point distribution, applying power effects.
         
         Args:
             player1_choice: Choice of first player ("steal" or "share")
             player2_choice: Choice of second player ("steal" or "share")
+            player1_power_activations: List of power IDs that player1 activated
+            player2_power_activations: List of power IDs that player2 activated
         
         Returns:
-            Dictionary with point distribution: {"player1": points1, "player2": points2}
+            Dictionary with point distribution and power effects:
+            {
+                "points": {"player1": points1, "player2": points2},
+                "power_effects": [list of effect messages],
+                "outcomes": (outcome1, outcome2)
+            }
         """
         if not self.current_players:
             raise RuntimeError("No players selected for current round")
         
         player1, player2 = self.current_players
         pot = self.current_pot
+        player1_power_activations = player1_power_activations or []
+        player2_power_activations = player2_power_activations or []
         
-        # Determine outcomes
+        # Check for Wildcard power (overrides choices)
+        wildcard_used = False
+        for power in player1.powers:
+            if power.id == "wildcard" and "wildcard" in player1_power_activations:
+                if power.can_use():
+                    context = {
+                        "player": player1,
+                        "opponent": player2,
+                        "choice": player1_choice,
+                        "opponent_choice": player2_choice,
+                        "pot": pot,
+                        "points": {},
+                        "round_num": self.current_round,
+                        "power_effects": []
+                    }
+                    power.activate(context)
+                    if "choice_override" in context:
+                        player1_choice = context["choice_override"]["player"]
+                        player2_choice = context["choice_override"]["opponent"]
+                        wildcard_used = True
+                        break
+        
+        if not wildcard_used:
+            for power in player2.powers:
+                if power.id == "wildcard" and "wildcard" in player2_power_activations:
+                    if power.can_use():
+                        context = {
+                            "player": player2,
+                            "opponent": player1,
+                            "choice": player2_choice,
+                            "opponent_choice": player1_choice,
+                            "pot": pot,
+                            "points": {},
+                            "round_num": self.current_round,
+                            "power_effects": []
+                        }
+                        power.activate(context)
+                        if "choice_override" in context:
+                            player1_choice = context["choice_override"]["opponent"]
+                            player2_choice = context["choice_override"]["player"]
+                            break
+        
+        # Determine base outcomes
         if player1_choice == self.CHOICE_SHARE and player2_choice == self.CHOICE_SHARE:
             # Both Share: split evenly
             points1 = pot // 2
@@ -205,9 +272,128 @@ class GameEngine:
             outcome1 = self.OUTCOME_BOTH_STOLE
             outcome2 = self.OUTCOME_BOTH_STOLE
         
+        # Initialize points dictionary and power effects list
+        points_dict = {
+            player1.name: points1,
+            player2.name: points2
+        }
+        power_effects = []
+        
+        # Apply power effects for player1
+        for power_id in player1_power_activations:
+            power = player1.get_power(power_id)
+            if power and power.can_use():
+                context = {
+                    "player": player1,
+                    "opponent": player2,
+                    "choice": player1_choice,
+                    "opponent_choice": player2_choice,
+                    "pot": pot,
+                    "points": points_dict.copy(),
+                    "round_num": self.current_round,
+                    "power_effects": []  # Fresh list for each power
+                }
+                context = power.activate(context)
+                
+                # Update points from context
+                if "points" in context:
+                    points_dict.update(context["points"])
+                
+                # Collect power effects (only new ones from this power)
+                if "power_effects" in context:
+                    power_effects.extend(context["power_effects"])
+                
+                # Handle outcome overrides (Shield, Safe Share)
+                if "outcome_override" in context:
+                    override = context["outcome_override"]
+                    if override == "shield_blocked":
+                        outcome1 = self.OUTCOME_BOTH_SHARED
+                        outcome2 = self.OUTCOME_BOTH_SHARED
+                    elif override == "safe_share":
+                        outcome1 = self.OUTCOME_BOTH_SHARED
+                        outcome2 = self.OUTCOME_BOTH_SHARED
+        
+        # Apply power effects for player2
+        for power_id in player2_power_activations:
+            power = player2.get_power(power_id)
+            if power and power.can_use():
+                context = {
+                    "player": player2,
+                    "opponent": player1,
+                    "choice": player2_choice,
+                    "opponent_choice": player1_choice,
+                    "pot": pot,
+                    "points": points_dict.copy(),
+                    "round_num": self.current_round,
+                    "power_effects": []  # Fresh list for each power
+                }
+                context = power.activate(context)
+                
+                # Update points from context
+                if "points" in context:
+                    points_dict.update(context["points"])
+                
+                # Collect power effects (only new ones from this power)
+                if "power_effects" in context:
+                    power_effects.extend(context["power_effects"])
+                
+                # Handle outcome overrides
+                if "outcome_override" in context:
+                    override = context["outcome_override"]
+                    if override == "shield_blocked":
+                        outcome1 = self.OUTCOME_BOTH_SHARED
+                        outcome2 = self.OUTCOME_BOTH_SHARED
+                    elif override == "safe_share":
+                        outcome1 = self.OUTCOME_BOTH_SHARED
+                        outcome2 = self.OUTCOME_BOTH_SHARED
+        
+        # Apply passive powers (powers that always activate if conditions are met)
+        # These don't need to be explicitly activated
+        for power in player1.powers:
+            if power.id not in player1_power_activations:
+                context = {
+                    "player": player1,
+                    "opponent": player2,
+                    "choice": player1_choice,
+                    "opponent_choice": player2_choice,
+                    "pot": pot,
+                    "points": points_dict.copy(),
+                    "round_num": self.current_round,
+                    "power_effects": []  # Fresh list for each power
+                }
+                if power.can_use(context):
+                    context = power.activate(context)
+                    if "points" in context:
+                        points_dict.update(context["points"])
+                    if "power_effects" in context:
+                        power_effects.extend(context["power_effects"])
+        
+        for power in player2.powers:
+            if power.id not in player2_power_activations:
+                context = {
+                    "player": player2,
+                    "opponent": player1,
+                    "choice": player2_choice,
+                    "opponent_choice": player1_choice,
+                    "pot": pot,
+                    "points": points_dict.copy(),
+                    "round_num": self.current_round,
+                    "power_effects": []  # Fresh list for each power
+                }
+                if power.can_use(context):
+                    context = power.activate(context)
+                    if "points" in context:
+                        points_dict.update(context["points"])
+                    if "power_effects" in context:
+                        power_effects.extend(context["power_effects"])
+        
+        # Final point values
+        final_points1 = points_dict.get(player1.name, 0)
+        final_points2 = points_dict.get(player2.name, 0)
+        
         # Award points
-        player1.add_points(points1)
-        player2.add_points(points2)
+        player1.add_points(final_points1)
+        player2.add_points(final_points2)
         
         # Record choices
         player1.record_choice(self.current_round, player1_choice, player2, outcome1)
@@ -219,14 +405,19 @@ class GameEngine:
             "players": (player1.name, player2.name),
             "pot": pot,
             "choices": (player1_choice, player2_choice),
-            "points": (points1, points2),
-            "outcomes": (outcome1, outcome2)
+            "points": (final_points1, final_points2),
+            "outcomes": (outcome1, outcome2),
+            "power_effects": power_effects
         }
         self.round_history.append(round_data)
         
         return {
-            player1.name: points1,
-            player2.name: points2
+            "points": {
+                player1.name: final_points1,
+                player2.name: final_points2
+            },
+            "power_effects": power_effects,
+            "outcomes": (outcome1, outcome2)
         }
     
     def next_round(self) -> bool:
@@ -238,6 +429,10 @@ class GameEngine:
         """
         self.current_round += 1
         self.current_pot = 0
+        
+        # Reset round-specific power states
+        PowerRegistry.reset_round_powers(self.players)
+        
         return self.current_round < self.num_rounds
     
     def is_game_over(self) -> bool:

@@ -3,6 +3,9 @@ Player class for Steal or Share game.
 Tracks player state, scoring, and choice history.
 """
 
+from typing import List, Optional, Dict
+from powers import Power
+
 
 class Player:
     """Represents a player in the game."""
@@ -19,6 +22,8 @@ class Player:
         self.choice_history = []  # List of tuples: (round_num, choice, opponent, outcome)
         self.participation_count = 0
         self.last_round_participated = -1
+        self.powers: List[Power] = []  # List of permanent powers
+        self.power_usage_history: Dict[str, int] = {}  # Track power usage (for once-per-game powers)
     
     def add_points(self, points: int) -> None:
         """
@@ -68,7 +73,58 @@ class Player:
         successful_steals = sum(1 for _, outcome in steals if outcome == "stole_successfully")
         return successful_steals / len(steals)
     
+    def add_power(self, power: Power) -> None:
+        """
+        Add a power to the player's collection.
+        
+        Args:
+            power: Power instance to add
+        """
+        self.powers.append(power)
+    
+    def get_power(self, power_id: str) -> Optional[Power]:
+        """
+        Get a power by its ID.
+        
+        Args:
+            power_id: ID of the power to retrieve
+            
+        Returns:
+            Power instance if found, None otherwise
+        """
+        for power in self.powers:
+            if power.id == power_id:
+                return power
+        return None
+    
+    def can_use_power(self, power_id: str, context: Optional[Dict] = None) -> bool:
+        """
+        Check if a power can be used.
+        
+        Args:
+            power_id: ID of the power to check
+            context: Optional context dictionary
+            
+        Returns:
+            True if power exists and can be used, False otherwise
+        """
+        power = self.get_power(power_id)
+        if not power:
+            return False
+        return power.can_use(context)
+    
+    def use_power(self, power_id: str) -> None:
+        """
+        Mark a power as used (for limited-use powers).
+        
+        Args:
+            power_id: ID of the power to mark as used
+        """
+        if power_id not in self.power_usage_history:
+            self.power_usage_history[power_id] = 0
+        self.power_usage_history[power_id] += 1
+    
     def __repr__(self) -> str:
-        return f"Player(name={self.name}, score={self.score}, participation={self.participation_count})"
+        return f"Player(name={self.name}, score={self.score}, participation={self.participation_count}, powers={len(self.powers)})"
 
 

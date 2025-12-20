@@ -10,7 +10,9 @@ from game_engine import GameEngine
 class ResultsWindow:
     """Window for displaying round results."""
     
-    def __init__(self, parent, game_engine: GameEngine, choice1: str, choice2: str, on_close: Callable[[], None]):
+    def __init__(self, parent, game_engine: GameEngine, choice1: str, choice2: str, 
+                 power_activations1: list = None, power_activations2: list = None,
+                 on_close: Callable[[], None] = None):
         """
         Initialize results window.
         
@@ -19,17 +21,28 @@ class ResultsWindow:
             game_engine: The game engine instance
             choice1: First player's choice
             choice2: Second player's choice
+            power_activations1: List of power IDs activated by player 1
+            power_activations2: List of power IDs activated by player 2
             on_close: Callback when window is closed
         """
         self.parent = parent
         self.game_engine = game_engine
         self.choice1 = choice1
         self.choice2 = choice2
+        self.power_activations1 = power_activations1 or []
+        self.power_activations2 = power_activations2 or []
         self.on_close = on_close
         
         self.window = tk.Toplevel(parent)
         self.window.title("Round Results")
-        self.window.geometry("600x500")
+        # Make window larger - use screen dimensions for better sizing
+        screen_width = self.window.winfo_screenwidth()
+        screen_height = self.window.winfo_screenheight()
+        window_width = min(1000, int(screen_width * 0.7))
+        window_height = min(800, int(screen_height * 0.8))
+        x_position = (screen_width - window_width) // 2
+        y_position = (screen_height - window_height) // 2
+        self.window.geometry(f"{window_width}x{window_height}+{x_position}+{y_position}")
         self.window.transient(parent)
         self.window.grab_set()
         self.window.protocol("WM_DELETE_WINDOW", self._close)  # Allow closing via button only
@@ -37,9 +50,12 @@ class ResultsWindow:
         # Resolve choices to get outcomes
         if self.game_engine.current_players:
             p1, p2 = self.game_engine.current_players
-            self.points = self.game_engine.resolve_choices(choice1, choice2)
+            result = self.game_engine.resolve_choices(choice1, choice2, self.power_activations1, self.power_activations2)
+            self.points = result.get("points", {})
+            self.power_effects = result.get("power_effects", [])
         else:
             self.points = {}
+            self.power_effects = []
         
         self._create_widgets()
     
@@ -160,6 +176,31 @@ class ResultsWindow:
             pady=10
         )
         points_label.pack()
+        
+        # Power effects
+        if self.power_effects:
+            power_effects_frame = tk.Frame(content_frame, pady=10, bg="#FFF9C4")
+            power_effects_frame.pack(fill=tk.X, padx=20, pady=10)
+            
+            power_title = tk.Label(
+                power_effects_frame,
+                text="Power Effects:",
+                font=("Arial", 12, "bold"),
+                bg="#FFF9C4",
+                pady=5
+            )
+            power_title.pack()
+            
+            for effect in self.power_effects:
+                effect_label = tk.Label(
+                    power_effects_frame,
+                    text=f"• {effect}",
+                    font=("Arial", 11),
+                    bg="#FFF9C4",
+                    wraplength=600,
+                    justify=tk.LEFT
+                )
+                effect_label.pack(anchor=tk.W, padx=20, pady=2)
         
         # Close button
         close_button = tk.Button(
